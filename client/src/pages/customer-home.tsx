@@ -1,36 +1,38 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import CustomerHeader from "@/components/CustomerHeader";
 import HeroSection from "@/components/HeroSection";
 import CategoryNav from "@/components/CategoryNav";
 import ProductGrid from "@/components/ProductGrid";
 import ShoppingCart from "@/components/ShoppingCart";
+import type { Product, Category } from "@shared/schema";
 
 export default function CustomerHome() {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartItems, setCartItems] = useState<any[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>("");
 
-  const mockCategories = [
-    { id: '1', name: 'Snacks' },
-    { id: '2', name: 'Beverages' },
-    { id: '3', name: 'Healthy Options' },
-    { id: '4', name: 'Candy' },
-    { id: '5', name: 'Energy Drinks' },
-  ];
+  const { data: categories = [], isLoading: categoriesLoading } = useQuery<Category[]>({
+    queryKey: ['/api/categories'],
+  });
 
-  const mockProducts = [
-    { id: '1', name: 'Chocolate Chip Cookies Premium Pack', price: 45, brand: 'Snack Co.', stock: 10 },
-    { id: '2', name: 'Cola Drink 500ml', price: 30, brand: 'Refresh', stock: 3 },
-    { id: '3', name: 'Energy Bar Protein Plus', price: 50, brand: 'PowerUp', stock: 15 },
-    { id: '4', name: 'Mineral Water 1L', price: 20, brand: 'Pure', stock: 0 },
-    { id: '5', name: 'Potato Chips Spicy', price: 35, brand: 'Crispy', stock: 8 },
-    { id: '6', name: 'Granola Bar Honey', price: 40, brand: 'Healthy', stock: 12 },
-    { id: '7', name: 'Green Tea Bottle', price: 35, brand: 'Refresh', stock: 20 },
-    { id: '8', name: 'Protein Shake Vanilla', price: 60, brand: 'PowerUp', stock: 7 },
-  ];
+  const { data: products = [], isLoading: productsLoading } = useQuery<Product[]>({
+    queryKey: ['/api/products', selectedCategory, searchQuery],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (selectedCategory) params.append('categoryId', selectedCategory);
+      if (searchQuery) params.append('search', searchQuery);
+      params.append('isActive', 'true');
+      
+      const response = await fetch(`/api/products?${params.toString()}`);
+      if (!response.ok) throw new Error('Failed to fetch products');
+      return response.json();
+    },
+  });
 
   const handleAddToCart = (productId: string) => {
-    const product = mockProducts.find(p => p.id === productId);
+    const product = products.find(p => p.id.toString() === productId);
     if (!product) return;
 
     setCartItems(prev => {
@@ -42,9 +44,14 @@ export default function CustomerHome() {
             : item
         );
       }
-      return [...prev, { ...product, quantity: 1 }];
+      return [...prev, { 
+        id: productId, 
+        name: product.name, 
+        price: parseFloat(product.price), 
+        quantity: 1,
+        image: product.image
+      }];
     });
-    console.log('Added to cart:', productId);
   };
 
   const handleUpdateQuantity = (id: string, quantity: number) => {
@@ -59,11 +66,27 @@ export default function CustomerHome() {
     setCartItems(prev => prev.filter(item => item.id !== id));
   };
 
+  const mappedCategories = categories.map(cat => ({
+    id: cat.categoryId,
+    name: cat.name
+  }));
+
+  const mappedProducts = products.map(p => ({
+    id: p.id.toString(),
+    name: p.name,
+    price: parseFloat(p.price),
+    brand: p.brandId || undefined,
+    stock: p.stock,
+    image: p.image || undefined,
+  }));
+
   return (
     <div className="min-h-screen bg-background">
       <CustomerHeader
         cartItemCount={cartItems.reduce((sum, item) => sum + item.quantity, 0)}
-        onSearchChange={(value) => console.log('Search:', value)}
+        onSearchChange={(value) => {
+          setSearchQuery(value);
+        }}
         onCartClick={() => setIsCartOpen(true)}
       />
       
@@ -75,19 +98,24 @@ export default function CustomerHome() {
       />
       
       <CategoryNav
-        categories={mockCategories}
+        categories={mappedCategories}
         onCategorySelect={(categoryId) => {
           setSelectedCategory(categoryId);
-          console.log('Category selected:', categoryId);
         }}
       />
       
       <div id="products-section">
-        <ProductGrid
-          products={mockProducts}
-          onAddToCart={handleAddToCart}
-          onViewDetails={(id) => console.log('View product:', id)}
-        />
+        {productsLoading ? (
+          <div className="container px-4 md:px-6 py-8 text-center">
+            <p className="text-muted-foreground">Loading products...</p>
+          </div>
+        ) : (
+          <ProductGrid
+            products={mappedProducts}
+            onAddToCart={handleAddToCart}
+            onViewDetails={(id) => console.log('View product:', id)}
+          />
+        )}
       </div>
 
       <ShoppingCart

@@ -5,24 +5,72 @@ import ProductTable from "@/components/ProductTable";
 import { Button } from "@/components/ui/button";
 import { Package, ShoppingCart, TrendingUp, AlertCircle, Plus } from "lucide-react";
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { Product } from "@shared/schema";
+
+interface ProductStats {
+  totalProducts: number;
+  activeProducts: number;
+  lowStockProducts: number;
+  outOfStockProducts: number;
+}
 
 export default function AdminDashboard() {
   const [activePage, setActivePage] = useState('dashboard');
 
-  const mockStats = [
-    { title: 'Total Products', value: '1,723', icon: Package, trend: { value: 12, isPositive: true }, testId: 'stats-products' },
-    { title: 'Active Machines', value: '24', icon: TrendingUp, trend: { value: 5, isPositive: true }, testId: 'stats-machines' },
-    { title: "Today's Sales", value: '₹12,450', icon: ShoppingCart, trend: { value: 8, isPositive: true }, testId: 'stats-sales' },
-    { title: 'Low Stock Items', value: '15', icon: AlertCircle, trend: { value: -3, isPositive: false }, testId: 'stats-low-stock' },
+  const { data: stats, isLoading: statsLoading } = useQuery<ProductStats>({
+    queryKey: ['/api/stats'],
+  });
+
+  const { data: products = [], isLoading: productsLoading } = useQuery<Product[]>({
+    queryKey: ['/api/products'],
+    queryFn: async () => {
+      const response = await fetch('/api/products?limit=10');
+      if (!response.ok) throw new Error('Failed to fetch products');
+      return response.json();
+    },
+  });
+
+  const { data: categories = [] } = useQuery({
+    queryKey: ['/api/categories'],
+  });
+
+  const mockStatsData = [
+    { 
+      title: 'Total Products', 
+      value: stats?.totalProducts?.toString() || '0', 
+      icon: Package, 
+      testId: 'stats-products' 
+    },
+    { 
+      title: 'Active Products', 
+      value: stats?.activeProducts?.toString() || '0', 
+      icon: TrendingUp, 
+      testId: 'stats-active' 
+    },
+    { 
+      title: 'Low Stock Items', 
+      value: stats?.lowStockProducts?.toString() || '0', 
+      icon: AlertCircle, 
+      testId: 'stats-low-stock' 
+    },
+    { 
+      title: 'Out of Stock', 
+      value: stats?.outOfStockProducts?.toString() || '0', 
+      icon: ShoppingCart, 
+      testId: 'stats-out-of-stock' 
+    },
   ];
 
-  const mockProducts = [
-    { id: '1', name: 'Chocolate Chip Cookies', sku: 'SKU001', category: 'Snacks', price: 45, stock: 25, isActive: true },
-    { id: '2', name: 'Cola Drink 500ml', sku: 'SKU002', category: 'Beverages', price: 30, stock: 5, isActive: true },
-    { id: '3', name: 'Energy Bar', sku: 'SKU003', category: 'Healthy', price: 50, stock: 0, isActive: false },
-    { id: '4', name: 'Mineral Water 1L', sku: 'SKU004', category: 'Beverages', price: 20, stock: 50, isActive: true },
-    { id: '5', name: 'Potato Chips', sku: 'SKU005', category: 'Snacks', price: 35, stock: 8, isActive: true },
-  ];
+  const mappedProducts = products.map(p => ({
+    id: p.id.toString(),
+    name: p.name,
+    sku: p.skuId || p.productId,
+    category: p.categoryId || 'N/A',
+    price: parseFloat(p.price),
+    stock: p.stock,
+    isActive: p.isActive,
+  }));
 
   const style = {
     "--sidebar-width": "16rem",
@@ -55,9 +103,13 @@ export default function AdminDashboard() {
           <main className="flex-1 overflow-y-auto p-6">
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                {mockStats.map((stat) => (
-                  <StatsCard key={stat.testId} {...stat} />
-                ))}
+                {statsLoading ? (
+                  <p className="text-muted-foreground col-span-4">Loading stats...</p>
+                ) : (
+                  mockStatsData.map((stat) => (
+                    <StatsCard key={stat.testId} {...stat} />
+                  ))
+                )}
               </div>
 
               <div className="space-y-4">
@@ -67,12 +119,16 @@ export default function AdminDashboard() {
                     View All
                   </Button>
                 </div>
-                <ProductTable
-                  products={mockProducts}
-                  onView={(id) => console.log('View product:', id)}
-                  onEdit={(id) => console.log('Edit product:', id)}
-                  onDelete={(id) => console.log('Delete product:', id)}
-                />
+                {productsLoading ? (
+                  <p className="text-muted-foreground">Loading products...</p>
+                ) : (
+                  <ProductTable
+                    products={mappedProducts}
+                    onView={(id) => console.log('View product:', id)}
+                    onEdit={(id) => console.log('Edit product:', id)}
+                    onDelete={(id) => console.log('Delete product:', id)}
+                  />
+                )}
               </div>
             </div>
           </main>
